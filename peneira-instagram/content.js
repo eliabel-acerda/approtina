@@ -110,10 +110,11 @@
         <button class="close-btn" id="closeBtn" title="Fechar" aria-label="Fechar">×</button>
       </header>
       <div class="warn">
-        A Peneira só lê os dados de seguidores/seguindo da sua própria conta.
-        Cada unfollow é um clique seu — a fila só mostra o próximo perfil.
-        Há uma pausa mínima entre unfollows, e tudo trava por um tempo se o
-        Instagram sinalizar qualquer limite.
+        Ler as listas fora do app oficial vai contra os Termos do Instagram, e
+        sua conta já foi limitada. Por isso a Peneira faz no máximo 1
+        sincronização completa por dia e 30 unfollows por dia, com 60–90 s
+        entre eles, e para por 6 h a 7 dias se o Instagram sinalizar limite.
+        Cada unfollow é um clique seu.
       </div>
 
       <section class="queue" id="queueBox" hidden>
@@ -193,7 +194,7 @@
 
   const QUEUE_KEY = "pnQueue";
   const PREFS_KEY = "pnPrefs";
-  const HIGH_DAILY = 50;
+  const STATUS_KEY = "pnSyncStatus";
 
   let currentResult = null;
   let filterText = "";
@@ -201,21 +202,35 @@
   const selected = new Set();
   let queue = null; // { pending: [user], total, done, skipped }
   let dailyCount = 0;
+  let dailyCap = 30;
   let cooldownTimer = null;
 
   const ERROR_MESSAGES = {
     NOT_LOGGED_IN: "Você precisa estar logado no instagram.com.",
-    RATE_LIMITED: "O Instagram limitou as requisições temporariamente. A extensão vai ficar pausada por um tempo.",
-    ACCOUNT_LIMITED: "O Instagram sinalizou uma limitação de ação nesta conta. Pare por hoje — normalmente é preciso um tempo sem nenhuma ação em sequência.",
+    RATE_LIMITED: "O Instagram limitou as requisições. A Peneira ficou pausada por 6 horas — evite usar o Instagram em excesso nesse período.",
+    ACCOUNT_LIMITED: "O Instagram sinalizou uma limitação de ação nesta conta. A Peneira ficou pausada por 7 dias. Siga o que o app pedir e evite qualquer ferramenta de terceiros até a limitação sumir.",
     UNFOLLOW_FAILED: "O Instagram não confirmou esse unfollow. Tente de novo mais tarde ou pule.",
+    DAILY_CAP: "Limite de unfollows de hoje atingido. A fila fica salva — continue amanhã.",
   };
+
+  // "hoje às 18:40", "amanhã às 09:15" ou "03/12 às 10:00".
+  function formatWhen(ts) {
+    const d = new Date(Number(ts));
+    const time = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+    const today = new Date();
+    const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
+    if (d.toDateString() === today.toDateString()) return `hoje às ${time}`;
+    if (d.toDateString() === tomorrow.toDateString()) return `amanhã às ${time}`;
+    return `${d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} às ${time}`;
+  }
+
   function friendlyError(err) {
     if (err.startsWith("BLOCKED:")) {
-      const [, mins, reason] = err.split(":");
-      return `Pausado por segurança (${reason}). Tente de novo em ~${mins} min.`;
+      const [, until, reason] = err.split(":");
+      return `Pausado por segurança (${reason}) até ${formatWhen(until)}.`;
     }
     if (err.startsWith("COOLDOWN_SYNC:")) {
-      return `Para não sobrecarregar sua conta, espere ~${err.split(":")[1]} min antes de sincronizar de novo.`;
+      return `A próxima sincronização completa fica liberada ${formatWhen(err.split(":")[1])}. A lista salva continua valendo e é atualizada a cada unfollow.`;
     }
     if (err.startsWith("COOLDOWN_UNFOLLOW:")) {
       return `Espere ${err.split(":")[1]}s antes do próximo unfollow.`;
@@ -415,7 +430,7 @@
       li.remove();
       updateSummary();
       updateSelectionUi();
-      statusLine.textContent = `@${user.username} deixou de ser seguido. Hoje: ${dailyCount}.`;
+      statusLine.textContent = `@${user.username} deixou de ser seguido. Hoje: ${dailyCount} de ${dailyCap}.`;
       if (res.cooldownSeconds) startListCooldown(res.cooldownSeconds);
     } catch (err) {
       statusLine.textContent = friendlyError(err.message || String(err));
@@ -454,14 +469,15 @@
     qMeta.classList.toggle("alert", alert);
   }
 
+  function capReached() {
+    return dailyCount >= dailyCap;
+  }
+
   function dailyNote() {
-    if (dailyCount >= HIGH_DAILY) {
-      return {
-        text: `Você já deixou de seguir ${dailyCount} perfis hoje. O Instagram costuma limitar quem faz muitos no mesmo dia — considere continuar amanhã. A fila fica salva.`,
-        alert: true,
-      };
+    if (capReached()) {
+      return { text: `Limite de hoje atingido (${dailyCount} de ${dailyCap}). A fila fica salva — continue amanhã.`, alert: true };
     }
-    return { text: `Hoje: ${dailyCount} unfollow${dailyCount === 1 ? "" : "s"}.`, alert: false };
+    return { text: `Hoje: ${dailyCount} de ${dailyCap} unfollows.`, alert: false };
   }
 
   function renderQueue() {
@@ -484,7 +500,11 @@
 
     const u = queue.pending[0];
     qCard.replaceChildren(makeAvatar(u), makeInfo(u));
-    if (!cooldownTimer) {
+    if (capReached()) {
+      clearCooldown();
+      qUnfollow.disabled = true;
+      qUnfollow.textContent = "Limite de hoje atingido";
+    } else if (!cooldownTimer) {
       qUnfollow.disabled = false;
       qUnfollow.textContent = "Deixar de seguir";
     }
@@ -499,6 +519,7 @@
 
   function startQueueCooldown(seconds) {
     clearCooldown();
+    if (capReached()) return;
     let remaining = seconds;
     qUnfollow.disabled = true;
     const tick = () => {
@@ -565,7 +586,12 @@
     } catch (err) {
       const msg = err.message || String(err);
       if (msg.startsWith("COOLDOWN_UNFOLLOW:")) {
-        startQueueCooldown(Number(msg.split(":")[1]) || 20);
+        startQueueCooldown(Number(msg.split(":")[1]) || 60);
+        return;
+      }
+      if (msg === "DAILY_CAP") {
+        dailyCount = Math.max(dailyCount, dailyCap);
+        renderQueue();
         return;
       }
       qUnfollow.disabled = false;
@@ -622,23 +648,60 @@
     sortSelect.value = sortMode;
     try {
       const res = await chrome.runtime.sendMessage({ type: "GET_DAILY" });
-      if (res && res.ok) dailyCount = res.dailyCount;
+      if (res && res.ok) {
+        dailyCount = res.dailyCount;
+        if (res.dailyCap) dailyCap = res.dailyCap;
+      }
     } catch (_) {}
     render();
+    const { [STATUS_KEY]: status } = await chrome.storage.local.get(STATUS_KEY);
+    showSyncStatus(status, true);
   }
+
+  // --- Sincronização (o andamento chega pelo storage) -----------------------
+
+  const STAGE_LABEL = { following: "quem você segue", followers: "seus seguidores" };
+
+  function showSyncStatus(status, onLoad = false) {
+    if (!status) return;
+    if (status.state === "running") {
+      // Sem novidade há mais de 1 min: o Chrome encerrou a sincronização
+      // no meio. O que já foi lido está salvo.
+      const stale = Date.now() - status.at > 60 * 1000;
+      if (stale) {
+        syncBtn.disabled = false;
+        statusLine.textContent = `Sincronização interrompida (${status.count || 0} de ${STAGE_LABEL[status.stage] || "contas"} já lidos). Clique em Sincronizar para continuar de onde parou.`;
+      } else {
+        syncBtn.disabled = true;
+        statusLine.textContent = `Carregando ${STAGE_LABEL[status.stage] || "listas"}... (${status.count || 0})`;
+      }
+    } else if (status.state === "error") {
+      syncBtn.disabled = false;
+      statusLine.textContent = friendlyError(status.error || "");
+    } else if (status.state === "done" && !onLoad) {
+      syncBtn.disabled = false;
+      statusLine.textContent = "Sincronização concluída.";
+    }
+  }
+
+  chrome.storage.onChanged.addListener(async (changes, area) => {
+    if (area !== "local") return;
+    if (changes.igUnfollowCheckerResult && changes.igUnfollowCheckerResult.newValue && !queue) {
+      currentResult = changes.igUnfollowCheckerResult.newValue;
+      render();
+    }
+    if (changes[STATUS_KEY]) showSyncStatus(changes[STATUS_KEY].newValue);
+  });
 
   syncBtn.addEventListener("click", async () => {
     syncBtn.disabled = true;
-    statusLine.textContent = "Sincronizando... isso pode levar um pouco em contas com muitos seguidores.";
+    statusLine.textContent = "Iniciando sincronização...";
     try {
       const res = await chrome.runtime.sendMessage({ type: "SYNC" });
       if (!res.ok) throw new Error(res.error);
-      currentResult = res.result;
-      statusLine.textContent = "Sincronização concluída.";
-      render();
+      statusLine.textContent = res.resumed ? "Continuando a sincronização de onde parou..." : "Sincronizando... isso leva alguns minutos em contas grandes.";
     } catch (err) {
       statusLine.textContent = friendlyError(err.message || String(err));
-    } finally {
       syncBtn.disabled = false;
     }
   });
@@ -666,12 +729,6 @@
   chrome.runtime.onMessage.addListener((msg) => {
     if (msg?.type === "TOGGLE_PANEL") {
       panel.hidden = !panel.hidden;
-    }
-    if (msg?.type === "SYNC_PROGRESS") {
-      const p = msg.progress;
-      if (p.stage === "me") statusLine.textContent = p.username ? `Conectado como @${p.username}. Carregando listas...` : "Conectado à sua conta. Carregando listas...";
-      if (p.stage === "following") statusLine.textContent = `Carregando quem você segue... (${p.count})`;
-      if (p.stage === "followers") statusLine.textContent = `Carregando seus seguidores... (${p.count})`;
     }
   });
 

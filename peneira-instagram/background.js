@@ -19,15 +19,16 @@ const PAGE_SIZE = 25; // parecido com o tamanho de página que o próprio site p
 // anterior, e qualquer sinal de limitação vindo do Instagram (429, ou um
 // corpo de resposta com checkpoint/feedback/challenge_required) trava a
 // extensão inteira por um bom tempo, sem tentar de novo sozinha.
+// Limites conservadores: a conta já foi limitada pelo Instagram várias
+// vezes, então a extensão gera o mínimo de requisições possível.
 const SAFETY_KEY = "igSafetyState";
-const MIN_SYNC_INTERVAL_MS = 20 * 60 * 1000; // 20 min entre sincronizações completas
-const UNFOLLOW_INTERVAL_BASE_MS = 20 * 1000; // 20-35s entre unfollows manuais, com variação
-const UNFOLLOW_INTERVAL_JITTER_MS = 15 * 1000;
-const RATE_LIMIT_COOLDOWN_MS = 30 * 60 * 1000; // 30 min após um 429
-const ACCOUNT_LIMITED_COOLDOWN_MS = 24 * 60 * 60 * 1000; // 24h após sinal de limitação da conta
+const MIN_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000; // 1 sincronização completa por dia
+const UNFOLLOW_INTERVAL_BASE_MS = 60 * 1000; // 60-90s entre unfollows
+const UNFOLLOW_INTERVAL_JITTER_MS = 30 * 1000;
+const DAILY_UNFOLLOW_CAP = 30; // teto diário, aplicado aqui (não só um aviso)
+const RATE_LIMIT_COOLDOWN_MS = 6 * 60 * 60 * 1000; // 6h após um 429
+const ACCOUNT_LIMITED_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000; // 7 dias após sinal de limitação da conta
 
-// Contador de unfollows do dia, só pra mostrar no painel e avisar quando o
-// número ficar alto. Não trava nada: quem decide parar é o usuário.
 const DAILY_KEY = "pnDaily";
 
 function todayKey() {
@@ -58,14 +59,12 @@ async function patchSafetyState(patch) {
   return next;
 }
 
-function minutesLeft(untilTs) {
-  return Math.max(1, Math.ceil((untilTs - Date.now()) / 60000));
-}
-
+// Os erros de espera levam o horário de liberação (timestamp), pro painel
+// mostrar "até hoje às 18:40" / "até 03/12".
 async function assertNotBlocked() {
   const state = await getSafetyState();
   if (state.blockedUntil && state.blockedUntil > Date.now()) {
-    throw new Error(`BLOCKED:${minutesLeft(state.blockedUntil)}:${state.blockedReason || "seguranca"}`);
+    throw new Error(`BLOCKED:${state.blockedUntil}:${state.blockedReason || "seguranca"}`);
   }
 }
 
@@ -100,92 +99,107 @@ async function fetchJSON(url, options = {}) {
   return res.json();
 }
 
-// O Instagram guarda o id numérico da conta logada no cookie "ds_user_id"
-// assim que você faz login no site. Usamos isso em vez de chamar o endpoint
-// interno de "current_user" (que o Instagram muda com frequência e às vezes
-// responde 400 fora do contexto exato da própria página).
-async function getCurrentUser() {
-  const userId = await getCookie("ds_user_id");
-  if (!userId) throw new Error("NOT_LOGGED_IN");
+// --- Sincronização ---------------------------------------------------------
+// Roda no fundo e grava o andamento no storage (o painel acompanha por lá),
+// em vez de segurar uma mensagem aberta por minutos — o Chrome derruba essa
+// espera em listas grandes. O progresso de cada lista é salvo página a
+// página: se a sincronização for interrompida, a próxima continua de onde
+// parou em vez de baixar tudo de novo.
+const PARTIAL_KEY = "pnSyncPartial";
+const STATUS_KEY = "pnSyncStatus";
+let syncRunning = false;
 
-  let username = null;
-  try {
-    const data = await fetchJSON(`${BASE}/api/v1/accounts/current_user/?edit=true`);
-    username = data?.user?.username || null;
-  } catch (_) {
-    // best-effort: sem o nome de usuário a extensão ainda funciona,
-    // só não mostra o "@usuario" no cabeçalho.
-  }
-  return { id: userId, username };
+async function setSyncStatus(status) {
+  await chrome.storage.local.set({ [STATUS_KEY]: { ...status, at: Date.now() } });
 }
 
-async function fetchAllEdges(kind, userId, onProgress) {
+async function fetchEdgesResumable(kind, partial) {
   // kind: "followers" | "following"
-  let maxId = "";
-  const list = [];
-  for (;;) {
-    const url = new URL(`${BASE}/api/v1/friendships/${userId}/${kind}/`);
+  const part = partial[kind] || { done: false, maxId: "", list: [] };
+  while (!part.done) {
+    const url = new URL(`${BASE}/api/v1/friendships/${partial.userId}/${kind}/`);
     url.searchParams.set("count", String(PAGE_SIZE));
     // Na lista de quem você segue, pede a ordem por data em que você seguiu
     // (mais recente primeiro). O Instagram só respeita isso na lista do
     // próprio dono da conta e não devolve a data em si, só a ordem.
     if (kind === "following") url.searchParams.set("order", "date_followed_latest");
-    if (maxId) url.searchParams.set("max_id", maxId);
+    if (part.maxId) url.searchParams.set("max_id", part.maxId);
     const page = await fetchJSON(url.toString());
     const users = page.users || [];
     for (const u of users) {
-      list.push({
+      part.list.push({
         id: u.pk || u.id,
         username: u.username,
         fullName: u.full_name || "",
         avatar: u.profile_pic_url || "",
         // 0 = seguido mais recentemente.
-        followRank: list.length,
+        followRank: part.list.length,
       });
     }
-    onProgress && onProgress(kind, list.length);
-    if (!page.next_max_id || users.length === 0) break;
-    maxId = page.next_max_id;
-    // Pausa variável (2.5-4.5s) entre páginas de leitura, parecida com o
-    // ritmo de alguém rolando a lista manualmente, em vez de um intervalo
-    // fixo curto que é mais fácil de reconhecer como automação.
-    await new Promise((r) => setTimeout(r, 2500 + Math.random() * 2000));
+    part.maxId = page.next_max_id || "";
+    part.done = !page.next_max_id || users.length === 0;
+    partial[kind] = part;
+    await chrome.storage.local.set({ [PARTIAL_KEY]: partial });
+    await setSyncStatus({ state: "running", stage: kind, count: part.list.length });
+    if (!part.done) await new Promise((r) => setTimeout(r, 2500 + Math.random() * 2000));
   }
-  return list;
+  return part.list;
 }
 
-async function syncNotFollowingBack(sendProgress) {
-  await assertNotBlocked();
-  const state = await getSafetyState();
-  if (state.nextSyncAllowedAt && Date.now() < state.nextSyncAllowedAt) {
-    throw new Error(`COOLDOWN_SYNC:${minutesLeft(state.nextSyncAllowedAt)}`);
-  }
-  await patchSafetyState({ nextSyncAllowedAt: Date.now() + MIN_SYNC_INTERVAL_MS });
-
-  const me = await getCurrentUser();
-  sendProgress({ stage: "me", username: me.username });
-
-  const following = await fetchAllEdges("following", me.id, (kind, n) => sendProgress({ stage: "following", count: n }));
-  const followers = await fetchAllEdges("followers", me.id, (kind, n) => sendProgress({ stage: "followers", count: n }));
+async function runSync(partial) {
+  await setSyncStatus({ state: "running", stage: "following", count: partial.following ? partial.following.list.length : 0 });
+  const following = await fetchEdgesResumable("following", partial);
+  const followers = await fetchEdgesResumable("followers", partial);
 
   const followerIds = new Set(followers.map((u) => String(u.id)));
   // Mantém a ordem da lista de "seguindo" (data em que você seguiu); o
   // painel decide como exibir.
   const notFollowingBack = following.filter((u) => !followerIds.has(String(u.id)));
 
-  const result = {
-    me: me.username,
-    updatedAt: Date.now(),
-    followingCount: following.length,
-    followersCount: followers.length,
-    notFollowingBack,
-  };
-  await chrome.storage.local.set({ igUnfollowCheckerResult: result });
-  return result;
+  await chrome.storage.local.set({
+    igUnfollowCheckerResult: {
+      me: null,
+      updatedAt: Date.now(),
+      followingCount: following.length,
+      followersCount: followers.length,
+      notFollowingBack,
+    },
+  });
+  await chrome.storage.local.remove(PARTIAL_KEY);
+  await patchSafetyState({ nextSyncAllowedAt: Date.now() + MIN_SYNC_INTERVAL_MS });
+  await setSyncStatus({ state: "done" });
+}
+
+async function startSync() {
+  if (syncRunning) return { started: true, resumed: true };
+  await assertNotBlocked();
+  // O id da conta logada fica no cookie "ds_user_id"; não precisa de
+  // nenhuma requisição extra pra descobrir.
+  const userId = await getCookie("ds_user_id");
+  if (!userId) throw new Error("NOT_LOGGED_IN");
+
+  const { [PARTIAL_KEY]: saved } = await chrome.storage.local.get(PARTIAL_KEY);
+  const resumed = !!saved && saved.userId === userId;
+  if (!resumed) {
+    // Uma sincronização nova (do zero) só uma vez por dia. Continuar uma
+    // que foi interrompida não conta, porque não repete o que já foi lido.
+    const state = await getSafetyState();
+    if (state.nextSyncAllowedAt && Date.now() < state.nextSyncAllowedAt) {
+      throw new Error(`COOLDOWN_SYNC:${state.nextSyncAllowedAt}`);
+    }
+  }
+  const partial = resumed ? saved : { userId, startedAt: Date.now() };
+
+  syncRunning = true;
+  runSync(partial)
+    .catch((err) => setSyncStatus({ state: "error", error: String(err.message || err) }))
+    .finally(() => { syncRunning = false; });
+  return { started: true, resumed };
 }
 
 async function unfollowUser(userId) {
   await assertNotBlocked();
+  if ((await getDailyCount()) >= DAILY_UNFOLLOW_CAP) throw new Error("DAILY_CAP");
   const state = await getSafetyState();
   const now = Date.now();
   if (state.nextUnfollowAllowedAt && now < state.nextUnfollowAllowedAt) {
@@ -237,12 +251,11 @@ chrome.action.onClicked.addListener((tab) => {
 });
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  // Responde na hora se a sincronização começou (ou continuou); o andamento
+  // e o resultado chegam ao painel pelo storage.
   if (msg?.type === "SYNC") {
-    const tabId = sender.tab && sender.tab.id;
-    syncNotFollowingBack((progress) => {
-      if (tabId != null) chrome.tabs.sendMessage(tabId, { type: "SYNC_PROGRESS", progress }).catch(() => {});
-    })
-      .then((result) => sendResponse({ ok: true, result }))
+    startSync()
+      .then((r) => sendResponse({ ok: true, ...r }))
       .catch((err) => sendResponse({ ok: false, error: String(err.message || err) }));
     return true; // resposta assíncrona
   }
@@ -265,7 +278,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 
   if (msg?.type === "GET_DAILY") {
-    getDailyCount().then((dailyCount) => sendResponse({ ok: true, dailyCount }));
+    getDailyCount().then((dailyCount) => sendResponse({ ok: true, dailyCount, dailyCap: DAILY_UNFOLLOW_CAP }));
     return true;
   }
 

@@ -35,19 +35,31 @@ nome, ícone e dados próprios). Pode ficar instalada junto com elas.
 Na lista normal continua dando pra deixar de seguir um perfil avulso, com o
 clique duplo de confirmação.
 
+## Regras do Instagram
+
+Os Termos de Uso do Instagram ("Seus compromissos") proíbem acessar ou
+coletar informações de forma automatizada sem permissão expressa deles,
+mesmo logado na própria conta. A Peneira lê suas listas de seguidores e de
+quem você segue pela API interna do site, e não pela API oficial da Meta —
+então **usá-la vai contra os Termos**, por mais devagar que seja, e pode
+levar a limitações ou bloqueio da conta. Os limites abaixo reduzem o volume
+de requisições, mas não mudam isso. O jeito que respeita os Termos é limpar
+pelo próprio app (Seguindo › ordenar por data).
+
 ## Limites de segurança
 
-- Pausa mínima de ~20–35 s entre unfollows (aplicada no background, vale
-  também pra fila).
-- Intervalo mínimo de ~20 min entre sincronizações completas.
-- Se o Instagram responder com limite (429), tudo trava por 30 min; se
-  sinalizar limitação de ação na conta, trava por 24 h. A fila mostra o
-  aviso e não tenta de novo sozinha.
-- Contador de unfollows do dia. A partir de 50 no mesmo dia, a fila mostra
-  um aviso sugerindo continuar amanhã (é só um aviso — você decide).
+Todos aplicados no background, valem pra lista e pra fila:
 
-Nada disso garante que o Instagram não limite a conta: clicar em muitos
-unfollows no mesmo dia, mesmo manualmente, pode acionar os limites dele.
+- **1 sincronização completa por dia.** Se ela for interrompida (limite do
+  Instagram, Chrome encerrando a extensão), o que já foi lido fica salvo e a
+  próxima continua de onde parou, sem baixar tudo de novo.
+- **No máximo 30 unfollows por dia**, com **60–90 s** entre eles. No limite,
+  o botão trava até o dia seguinte; a fila fica salva.
+- Se o Instagram responder com limite (429), tudo para por **6 horas**; se
+  sinalizar limitação de ação na conta, para por **7 dias**. Nada tenta de
+  novo sozinho.
+
+Nada disso garante que o Instagram não limite a conta.
 
 ## Instalação (modo desenvolvedor)
 
