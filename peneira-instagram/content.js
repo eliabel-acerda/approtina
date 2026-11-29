@@ -152,7 +152,7 @@
             <option value="name">Nome (A–Z)</option>
           </select>
         </div>
-        <div class="sort-note" id="sortNote" hidden>Sincronize de novo para ordenar pela data em que você seguiu — a lista atual foi carregada antes dessa opção existir.</div>
+        <div class="sort-note" id="sortNote" hidden>A ordem por data não veio nesta sincronização, então a lista está por nome. Ela deve aparecer numa próxima sincronização.</div>
         <div class="summary" id="summaryLine"></div>
         <div class="selbar" id="selBar" hidden>
           <label><input type="checkbox" id="selAll" /> Selecionar todos</label>
@@ -211,6 +211,7 @@
     ACCOUNT_LIMITED: "O Instagram sinalizou uma limitação de ação nesta conta. A Peneira ficou pausada por 7 dias. Siga o que o app pedir e evite qualquer ferramenta de terceiros até a limitação sumir.",
     UNFOLLOW_FAILED: "O Instagram não confirmou esse unfollow. Tente de novo mais tarde ou pule.",
     DAILY_CAP: "Limite de unfollows de hoje atingido. A fila fica salva — continue amanhã.",
+    EMPTY_FOLLOWING: "O Instagram devolveu vazia a lista de quem você segue, então nada foi gravado. Isso costuma acontecer enquanto a conta está limitada — espere algumas horas e sincronize de novo.",
   };
 
   // "hoje às 18:40", "amanhã às 09:15" ou "03/12 às 10:00".
@@ -348,7 +349,13 @@
     updateSelectionUi();
 
     if (filtered.length === 0) {
-      listEl.innerHTML = `<div class="empty">${notFollowingBack.length === 0 ? "Todo mundo que você segue, te segue de volta." : "Nenhum resultado para o filtro."}</div>`;
+      // Lista de "seguindo" vazia é falha de carregamento, não um resultado.
+      const emptyText = currentResult.followingCount === 0
+        ? "A lista de quem você segue veio vazia. Clique em Sincronizar dados para tentar de novo."
+        : notFollowingBack.length === 0
+          ? "Todo mundo que você segue, te segue de volta."
+          : "Nenhum resultado para o filtro.";
+      listEl.innerHTML = `<div class="empty">${emptyText}</div>`;
       return;
     }
 

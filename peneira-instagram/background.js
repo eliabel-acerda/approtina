@@ -113,28 +113,41 @@ async function setSyncStatus(status) {
   await chrome.storage.local.set({ [STATUS_KEY]: { ...status, at: Date.now() } });
 }
 
+async function fetchPage(kind, userId, maxId, byDate) {
+  const url = new URL(`${BASE}/api/v1/friendships/${userId}/${kind}/`);
+  url.searchParams.set("count", String(PAGE_SIZE));
+  // Na lista de quem você segue, pede a ordem por data em que você seguiu
+  // (mais recente primeiro). O Instagram só respeita isso na lista do
+  // próprio dono da conta e não devolve a data em si, só a ordem.
+  if (byDate) url.searchParams.set("order", "date_followed_latest");
+  if (maxId) url.searchParams.set("max_id", maxId);
+  return fetchJSON(url.toString());
+}
+
 async function fetchEdgesResumable(kind, partial) {
   // kind: "followers" | "following"
-  const part = partial[kind] || { done: false, maxId: "", list: [] };
+  const part = partial[kind] || { done: false, maxId: "", list: [], byDate: kind === "following" };
   while (!part.done) {
-    const url = new URL(`${BASE}/api/v1/friendships/${partial.userId}/${kind}/`);
-    url.searchParams.set("count", String(PAGE_SIZE));
-    // Na lista de quem você segue, pede a ordem por data em que você seguiu
-    // (mais recente primeiro). O Instagram só respeita isso na lista do
-    // próprio dono da conta e não devolve a data em si, só a ordem.
-    if (kind === "following") url.searchParams.set("order", "date_followed_latest");
-    if (part.maxId) url.searchParams.set("max_id", part.maxId);
-    const page = await fetchJSON(url.toString());
-    const users = page.users || [];
+    let page = await fetchPage(kind, partial.userId, part.maxId, part.byDate);
+    let users = page.users || [];
+    // "Seguindo" vazio logo na primeira página não é um resultado real.
+    // Tenta uma vez sem a ordem por data; se continuar vazio, para com erro
+    // em vez de concluir que todo mundo te segue de volta.
+    if (kind === "following" && !part.maxId && part.list.length === 0 && users.length === 0) {
+      if (part.byDate) {
+        part.byDate = false;
+        await new Promise((r) => setTimeout(r, 2500 + Math.random() * 2000));
+        page = await fetchPage(kind, partial.userId, "", false);
+        users = page.users || [];
+      }
+      if (users.length === 0) throw new Error("EMPTY_FOLLOWING");
+    }
     for (const u of users) {
-      part.list.push({
-        id: u.pk || u.id,
-        username: u.username,
-        fullName: u.full_name || "",
-        avatar: u.profile_pic_url || "",
-        // 0 = seguido mais recentemente.
-        followRank: part.list.length,
-      });
+      const user = { id: u.pk || u.id, username: u.username, fullName: u.full_name || "", avatar: u.profile_pic_url || "" };
+      // 0 = seguido mais recentemente. Sem a ordem por data, fica sem
+      // posição e o painel ordena por nome.
+      if (part.byDate) user.followRank = part.list.length;
+      part.list.push(user);
     }
     part.maxId = page.next_max_id || "";
     part.done = !page.next_max_id || users.length === 0;
@@ -178,9 +191,12 @@ async function startSync() {
   const userId = await getCookie("ds_user_id");
   if (!userId) throw new Error("NOT_LOGGED_IN");
 
-  const { [PARTIAL_KEY]: saved } = await chrome.storage.local.get(PARTIAL_KEY);
+  const { [PARTIAL_KEY]: saved, igUnfollowCheckerResult: last } = await chrome.storage.local.get([PARTIAL_KEY, "igUnfollowCheckerResult"]);
   const resumed = !!saved && saved.userId === userId;
-  if (!resumed) {
+  // Uma sincronização salva com 0 "seguindo" não valeu (veio vazia), então
+  // não conta pro limite diário.
+  const lastWasEmpty = !!last && last.followingCount === 0;
+  if (!resumed && !lastWasEmpty) {
     // Uma sincronização nova (do zero) só uma vez por dia. Continuar uma
     // que foi interrompida não conta, porque não repete o que já foi lido.
     const state = await getSafetyState();
