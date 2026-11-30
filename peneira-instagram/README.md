@@ -1,65 +1,65 @@
 # Peneira — quem não te segue (Instagram)
 
-Extensão de navegador (Chrome/Edge/Brave, Manifest V3), **para uso
-pessoal**. Mostra quem você segue no Instagram e não te segue de volta, e
-ajuda a deixar de seguir essas contas em uma **fila assistida**: você
-escolhe todo mundo de uma vez, e a fila te mostra um perfil por vez. Cada
-unfollow continua sendo um clique seu.
+Extensão de navegador (Chrome/Edge/Brave, Manifest V3), **para uso pessoal**.
+Mostra quem você segue no Instagram e não te segue de volta, a partir do
+**arquivo oficial** que o próprio Instagram deixa você baixar, e ajuda a deixar
+de seguir essas contas uma por vez, com uma fila assistida.
 
-É um produto separado das outras extensões deste repositório (pasta,
-nome, ícone e dados próprios). Pode ficar instalada junto com elas.
+## 1. Baixe seus dados no Instagram
 
-## Como usar
+1. No Instagram, abra **Central de Contas › Suas informações e permissões ›
+   Baixar suas informações**.
+2. Escolha **Algumas das suas informações › Seguidores e seguindo**.
+3. Formato: **JSON** · Período: **Todo o período**. Peça o download.
+4. Quando o Instagram avisar que está pronto (pode levar de minutos a horas),
+   baixe o arquivo **.zip**.
 
-1. Entre no instagram.com já logado e clique no ícone da Peneira.
-2. **Sincronizar dados** carrega quem não te segue de volta. Ao lado da
-   busca, escolha a ordem: **Seguidos por último**, **Seguidos há mais
-   tempo** ou **Nome (A–Z)**. A ordem por data é a que o próprio Instagram
-   devolve pra lista de quem você segue (ele não informa a data em si), e
-   uma lista sincronizada antes dessa opção existir precisa ser
-   sincronizada de novo. A fila segue a ordem escolhida.
-3. Marque os perfis (ou **Selecionar todos**, que respeita o filtro de
-   busca) e clique em **Montar fila**.
-4. A fila mostra um perfil por vez, com foto, @ e link:
-   - **Deixar de seguir**: um clique, sem confirmação extra (a seleção já foi
-     a confirmação).
-   - **Pular**: passa pro próximo sem deixar de seguir.
-5. Depois de cada unfollow, o botão espera a pausa de segurança (~20–35 s)
-   e volta a ficar disponível sozinho. Com **Avisar quando liberar** marcado,
-   toca um bipe curto; se a aba estiver em segundo plano, aparece também uma
-   notificação (clicar nela volta pra aba) e o título da aba ganha
-   "(Liberado)".
-6. A fila fica salva: dá pra fechar a aba ou o navegador e continuar outro
-   dia de onde parou. **Sair da fila** (dois cliques) descarta o que falta.
+O arquivo traz o @ de cada conta e a **data em que você seguiu**. Ele não traz
+foto de perfil, então a lista mostra a inicial do @.
 
-Na lista normal continua dando pra deixar de seguir um perfil avulso, com o
-clique duplo de confirmação.
+## 2. Importe na Peneira
 
-## Regras do Instagram
+Abra o instagram.com, clique no ícone da Peneira e em **Selecionar arquivo**.
+Pode escolher o .zip inteiro, ou os arquivos `following.json` e
+`followers_1.json` (e `followers_2.json`… se houver) de dentro dele.
 
-Os Termos de Uso do Instagram ("Seus compromissos") proíbem acessar ou
-coletar informações de forma automatizada sem permissão expressa deles,
-mesmo logado na própria conta. A Peneira lê suas listas de seguidores e de
-quem você segue pela API interna do site, e não pela API oficial da Meta —
-então **usá-la vai contra os Termos**, por mais devagar que seja, e pode
-levar a limitações ou bloqueio da conta. Os limites abaixo reduzem o volume
-de requisições, mas não mudam isso. O jeito que respeita os Termos é limpar
-pelo próprio app (Seguindo › ordenar por data).
+A lista é do dia em que você baixou o arquivo. Pra atualizar, baixe um novo e
+clique em **Importar arquivo novo**. Contas que você deixa de seguir pela
+Peneira já saem da lista na hora.
 
-## Limites de segurança
+## 3. Deixe de seguir
 
-Todos aplicados no background, valem pra lista e pra fila:
+- **Na lista:** "Deixar de seguir" pede dois cliques (o segundo confirma).
+- **Na fila:** marque os perfis (ou **Selecionar todos**) e clique em
+  **Montar fila**. A fila mostra um perfil por vez, na ordem escolhida
+  (seguidos por último, há mais tempo ou por nome). **Pular** passa pro
+  próximo. Com **Avisar quando liberar**, toca um bipe quando o próximo fica
+  disponível e, com a aba em segundo plano, aparece uma notificação. A fila
+  fica salva entre sessões.
 
-- **1 sincronização completa por dia.** Se ela for interrompida (limite do
-  Instagram, Chrome encerrando a extensão), o que já foi lido fica salvo e a
-  próxima continua de onde parou, sem baixar tudo de novo.
-- **No máximo 30 unfollows por dia**, com **60–90 s** entre eles. No limite,
-  o botão trava até o dia seguinte; a fila fica salva.
+Cada clique faz **2 pedidos** ao Instagram, usando a sua sessão do
+instagram.com: descobrir o número da conta pelo @ (o arquivo não traz) e
+deixar de seguir. Se a conta não existir mais, ou se você já não a seguir,
+ela sai da lista sem o segundo pedido.
+
+## Limites (aplicados no background)
+
+- No máximo **30 unfollows por dia**, com **60–90 s** entre um e outro. No
+  limite, o botão trava até o dia seguinte.
 - Se o Instagram responder com limite (429), tudo para por **6 horas**; se
   sinalizar limitação de ação na conta, para por **7 dias**. Nada tenta de
   novo sozinho.
 
-Nada disso garante que o Instagram não limite a conta.
+## Regras do Instagram
+
+- **Ler as listas pelo arquivo oficial está dentro das regras:** é o próprio
+  Instagram que entrega seus dados, e a Peneira só lê o arquivo no seu
+  navegador. Nada é enviado pra fora.
+- **O botão de unfollow não está:** ele usa a API interna do site, e os
+  Termos de Uso proíbem acessar ou coletar informações de forma automatizada
+  sem permissão. Os limites acima reduzem o risco, mas não o eliminam. O jeito
+  totalmente dentro das regras é abrir o perfil (clicando no @) e deixar de
+  seguir pelo próprio Instagram.
 
 ## Instalação (modo desenvolvedor)
 
@@ -69,11 +69,10 @@ Nada disso garante que o Instagram não limite a conta.
 
 ## Permissões
 
-- `storage`: guarda a lista, a fila, o contador do dia e as preferências,
-  só no seu navegador.
-- `cookies`: lê `ds_user_id` e `csrftoken` do instagram.com para as
-  requisições.
-- `notifications`: aviso de "próximo liberado" quando a aba está em
-  segundo plano.
-- `https://www.instagram.com/*`: painel na página, leitura das listas e o
-  unfollow que você clicar.
+- `storage`: guarda a lista importada, a fila, o contador do dia e as
+  preferências, só no seu navegador.
+- `cookies`: lê o `csrftoken` do instagram.com, que o Instagram exige pra
+  deixar de seguir.
+- `notifications`: aviso de "próximo liberado" com a aba em segundo plano.
+- `https://www.instagram.com/*`: mostrar o painel na página e fazer o unfollow
+  que você clicar.

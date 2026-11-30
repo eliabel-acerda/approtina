@@ -1,12 +1,10 @@
-// Painel da Peneira, injetado dentro da própria página do instagram.com
-// (Shadow DOM, pra não vazar nem sofrer interferência do CSS do site).
+// Painel da Peneira, injetado no instagram.com (Shadow DOM, pra não vazar
+// nem sofrer interferência do CSS do site).
 //
-// Rodar dentro da página é o que faz as fotos de perfil carregarem: o CDN do
-// Instagram bloqueia pedidos de imagem vindos de fora do próprio site, mas
-// aceita quando o <img> é criado a partir do documento real do instagram.com.
-//
-// A fila é assistida: ela guia um perfil por vez, mas cada unfollow só
-// acontece quando o usuário clica. Nada é disparado sozinho.
+// As listas vêm do arquivo oficial que você baixa do Instagram (Central de
+// Contas › Baixar suas informações › Seguidores e seguindo, em JSON). Nada
+// de lista é pedido ao Instagram. O painel só pede ao background o unfollow
+// que você clicar, um por vez.
 (function () {
   const HOST_ID = "pn-peneira-host";
   if (document.getElementById(HOST_ID)) return;
@@ -21,11 +19,13 @@
       :host{
         all: initial;
         --bg:#f7f9f8; --panel:#fff; --ink:#1f2321; --ink-soft:#5f6763;
-        --line:#dfe5e2; --accent:#2f6b5c; --accent-dark:#24564a; --danger:#b3543f;
-        --warn:#8a5a1f; --warn-bg:#fbf1de;
+        --line:#dfe5e2; --accent:#2f6b5c; --danger:#b3543f;
+        --warn:#8a5a1f; --warn-bg:#fbf1de; --warn-line:#eddcb6;
       }
       *{ box-sizing:border-box; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif; }
       [hidden]{display:none !important;}
+      button{ font-family:inherit; cursor:pointer; border-radius:8px; font-weight:600; }
+      button:disabled{opacity:.55; cursor:default;}
       .panel{
         position:fixed; top:16px; right:16px; width:390px; max-height:calc(100vh - 32px);
         background:var(--bg); color:var(--ink); border:1px solid var(--line); border-radius:14px;
@@ -35,46 +35,42 @@
       header{padding:12px 14px 10px; border-bottom:1px solid var(--line); background:var(--panel); display:flex; align-items:flex-start; justify-content:space-between; gap:8px;}
       header h1{font-size:15px; margin:0 0 2px; font-weight:800; letter-spacing:.01em;}
       header .who{color:var(--ink-soft); font-size:12px;}
-      .close-btn{background:none; border:none; color:var(--ink-soft); font-size:18px; line-height:1; cursor:pointer; padding:2px 4px;}
+      .close-btn{background:none; border:none; color:var(--ink-soft); font-size:18px; line-height:1; padding:2px 4px;}
       .close-btn:hover{color:var(--ink);}
-      .warn{
-        margin:10px 14px 0; padding:8px 10px; background:var(--warn-bg); color:var(--warn);
-        border:1px solid #eddcb6; border-radius:8px; font-size:11.5px; line-height:1.4;
-      }
-      .actions{display:flex; gap:8px; padding:10px 14px;}
-      button{ font-family:inherit; cursor:pointer; border-radius:8px; font-weight:600; }
-      button:disabled{opacity:.55; cursor:default;}
-      #syncBtn{ flex:1; background:var(--accent); color:#fff; border:none; padding:9px 10px; font-size:13px; }
-      .status{padding:0 14px 8px; color:var(--ink-soft); font-size:11.5px; min-height:14px;}
+      .warn{margin:10px 14px 0; padding:8px 10px; background:var(--warn-bg); color:var(--warn); border:1px solid var(--warn-line); border-radius:8px; font-size:11.5px; line-height:1.4;}
+      .status{padding:0 14px 8px; color:var(--ink-soft); font-size:11.5px; min-height:14px; line-height:1.4;}
+      .status.alert{color:var(--warn);}
+      .link-btn{background:none; border:none; color:var(--accent); font-size:12px; text-decoration:underline; padding:2px 0; font-weight:600;}
+      .link-btn.confirm{color:var(--danger); font-weight:700;}
+
+      .import{margin:10px 14px 12px; padding:14px; background:var(--panel); border:1px solid var(--line); border-radius:12px; display:flex; flex-direction:column; gap:10px;}
+      .import h2{margin:0; font-size:14px; font-weight:800;}
+      .import ol{margin:0; padding-left:20px; font-size:12.5px; line-height:1.45; color:var(--ink);}
+      .import ol li{margin:0 0 6px;}
+      .import .note{font-size:11.5px; color:var(--ink-soft); line-height:1.4;}
+      #fileBtn{background:var(--accent); color:#fff; border:none; padding:10px 12px; font-size:13px;}
+      .import-foot{display:flex; justify-content:space-between; align-items:center; gap:8px;}
+
+      .listbar{display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 14px 6px;}
       .search{padding:0 14px 8px; display:flex; gap:8px;}
-      .search input{ flex:1; min-width:0; padding:7px 9px; border:1px solid var(--line); border-radius:8px; font-size:12.5px; }
-      .search select{ flex:none; padding:6px 6px; border:1px solid var(--line); border-radius:8px; font-size:12px; background:#fff; color:var(--ink); }
-      .sort-note{padding:0 14px 8px; font-size:11.5px; color:var(--warn);}
+      .search input{flex:1; min-width:0; padding:7px 9px; border:1px solid var(--line); border-radius:8px; font-size:12.5px;}
+      .search select{flex:none; padding:6px; border:1px solid var(--line); border-radius:8px; font-size:12px; background:#fff; color:var(--ink);}
       .summary{padding:0 14px 6px; color:var(--ink-soft); font-size:11.5px;}
       .selbar{display:flex; align-items:center; justify-content:space-between; gap:8px; padding:0 14px 8px;}
       .selbar label{display:flex; align-items:center; gap:6px; font-size:12px; color:var(--ink-soft); cursor:pointer;}
       .selbar input{width:16px; height:16px; accent-color:var(--accent);}
       #queueBtn{background:var(--accent); color:#fff; border:none; padding:7px 11px; font-size:12px;}
+
       ul#list{list-style:none; margin:0; padding:0 8px 12px; overflow-y:auto; flex:1;}
-      li{ display:flex; align-items:center; gap:8px; padding:6px 6px; border-radius:8px; }
-      li:hover{background:var(--panel);}
-      li input[type=checkbox]{width:16px; height:16px; flex:none; accent-color:var(--accent); cursor:pointer;}
-      .avatar img{width:100%; height:100%; border-radius:50%; object-fit:cover; display:block;}
-      .avatar{
-        width:32px; height:32px; border-radius:50%; flex:none; overflow:hidden;
-        display:flex; align-items:center; justify-content:center; color:#fff; font-weight:700; font-size:13px;
-      }
+      ul#list li{display:flex; align-items:center; gap:8px; padding:6px; border-radius:8px;}
+      ul#list li:hover{background:var(--panel);}
+      ul#list li input[type=checkbox]{width:16px; height:16px; flex:none; accent-color:var(--accent); cursor:pointer;}
+      .avatar{width:32px; height:32px; border-radius:50%; flex:none; display:flex; align-items:center; justify-content:center; color:#fff; font-weight:700; font-size:13px;}
       .u-info{flex:1; min-width:0;}
-      .uname{
-        display:block; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
-        color:var(--ink); text-decoration:none;
-      }
+      .uname{display:block; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--ink); text-decoration:none;}
       .uname:hover{color:var(--accent); text-decoration:underline;}
-      .fname{color:var(--ink-soft); font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
-      .unfollow-btn{
-        flex:none; background:#fff; color:var(--danger); border:1px solid var(--danger);
-        padding:6px 9px; font-size:11.5px; border-radius:7px;
-      }
+      .since{color:var(--ink-soft); font-size:11px;}
+      .unfollow-btn{flex:none; background:#fff; color:var(--danger); border:1px solid var(--danger); padding:6px 9px; font-size:11.5px; border-radius:7px;}
       .unfollow-btn.confirm{background:var(--danger); color:#fff;}
       .empty{padding:24px 14px; text-align:center; color:var(--ink-soft); font-size:12.5px;}
 
@@ -87,17 +83,16 @@
       .q-card{display:flex; align-items:center; gap:12px; min-height:56px;}
       .q-card .avatar{width:52px; height:52px; font-size:20px;}
       .q-card .uname{font-size:15px;}
-      .q-card .fname{font-size:12.5px;}
+      .q-card .since{font-size:12px;}
       .q-actions{display:flex; gap:8px;}
       #qUnfollow{flex:1; background:var(--danger); color:#fff; border:none; padding:12px 10px; font-size:14px; font-variant-numeric:tabular-nums;}
       #qSkip{background:#fff; color:var(--ink); border:1px solid var(--line); padding:12px 14px; font-size:13px;}
       .q-meta{font-size:12px; color:var(--ink-soft); line-height:1.45; min-height:16px;}
-      .q-meta.alert{color:var(--warn); background:var(--warn-bg); border:1px solid #eddcb6; border-radius:8px; padding:8px 10px;}
+      .q-meta.alert{color:var(--warn); background:var(--warn-bg); border:1px solid var(--warn-line); border-radius:8px; padding:8px 10px;}
       .q-foot{display:flex; align-items:center; justify-content:space-between; gap:8px;}
       .q-foot label{display:flex; align-items:center; gap:6px; font-size:11.5px; color:var(--ink-soft); cursor:pointer;}
       .q-foot input{accent-color:var(--accent);}
-      .link-btn{background:none; border:none; color:var(--ink-soft); font-size:11.5px; text-decoration:underline; padding:2px 0;}
-      .link-btn.confirm{color:var(--danger); font-weight:700;}
+      .q-foot .link-btn{color:var(--ink-soft);}
       .q-done{display:flex; flex-direction:column; gap:10px; font-size:13px; line-height:1.5;}
       #qClose{align-self:flex-start; background:var(--accent); color:#fff; border:none; padding:8px 12px; font-size:12.5px;}
     </style>
@@ -105,17 +100,33 @@
       <header>
         <div>
           <h1>Peneira</h1>
-          <div class="who" id="whoLine">Nenhum dado sincronizado ainda.</div>
+          <div class="who" id="whoLine">Nenhum arquivo importado ainda.</div>
         </div>
         <button class="close-btn" id="closeBtn" title="Fechar" aria-label="Fechar">×</button>
       </header>
       <div class="warn">
-        Ler as listas fora do app oficial vai contra os Termos do Instagram, e
-        sua conta já foi limitada. Por isso a Peneira faz no máximo 1
-        sincronização completa por dia e 30 unfollows por dia, com 60–90 s
-        entre eles, e para por 6 h a 7 dias se o Instagram sinalizar limite.
-        Cada unfollow é um clique seu.
+        A lista vem do arquivo oficial que você baixa do Instagram. O botão de
+        unfollow usa a sua sessão do instagram.com (2 pedidos por unfollow), com
+        limite de 30 por dia e 60–90 s entre cada um — essa parte ainda vai
+        contra os Termos do Instagram.
       </div>
+
+      <section class="import" id="importView" hidden>
+        <h2>Importe seus dados do Instagram</h2>
+        <ol>
+          <li>No Instagram, abra Central de Contas › Suas informações e permissões › Baixar suas informações.</li>
+          <li>Escolha Algumas das suas informações › Seguidores e seguindo.</li>
+          <li>Formato: JSON · Período: Todo o período. Peça o download.</li>
+          <li>Quando o Instagram avisar que está pronto, baixe o arquivo .zip e selecione aqui.</li>
+        </ol>
+        <input id="fileInput" type="file" accept=".zip,.json,application/zip,application/json" multiple hidden />
+        <button id="fileBtn">Selecionar arquivo (.zip ou .json)</button>
+        <div class="status" id="importStatus" style="padding:0"></div>
+        <div class="import-foot">
+          <span class="note">A lista é do dia em que você baixou o arquivo. Pra atualizar, baixe um novo.</span>
+          <button class="link-btn" id="importBack" hidden>Voltar para a lista</button>
+        </div>
+      </section>
 
       <section class="queue" id="queueBox" hidden>
         <div class="q-top">
@@ -123,9 +134,7 @@
           <span class="q-progress" id="qProgress"></span>
         </div>
         <div class="q-bar"><div id="qBarFill"></div></div>
-        <div id="qActive">
-          <div class="q-card" id="qCard"></div>
-        </div>
+        <div id="qActive"><div class="q-card" id="qCard"></div></div>
         <div class="q-actions" id="qActions">
           <button id="qUnfollow">Deixar de seguir</button>
           <button id="qSkip">Pular</button>
@@ -141,8 +150,11 @@
         </div>
       </section>
 
-      <div id="listView">
-        <div class="actions"><button id="syncBtn">Sincronizar dados</button></div>
+      <div id="listView" hidden>
+        <div class="listbar">
+          <span class="summary" id="summaryLine" style="padding:0"></span>
+          <button class="link-btn" id="importAgain">Importar arquivo novo</button>
+        </div>
         <div class="status" id="statusLine"></div>
         <div class="search">
           <input id="searchInput" type="text" placeholder="Filtrar por usuário..." aria-label="Filtrar por usuário" />
@@ -152,31 +164,32 @@
             <option value="name">Nome (A–Z)</option>
           </select>
         </div>
-        <div class="sort-note" id="sortNote" hidden>A ordem por data não veio nesta sincronização, então a lista está por nome. Ela deve aparecer numa próxima sincronização.</div>
-        <div class="summary" id="summaryLine"></div>
-        <div class="selbar" id="selBar" hidden>
+        <div class="selbar" id="selBar">
           <label><input type="checkbox" id="selAll" /> Selecionar todos</label>
           <button id="queueBtn" disabled>Montar fila (0)</button>
         </div>
       </div>
-      <ul id="list"></ul>
+      <ul id="list" hidden></ul>
     </div>
   `;
 
   const $ = (id) => shadow.getElementById(id);
   const panel = $("panel");
-  const syncBtn = $("syncBtn");
-  const statusLine = $("statusLine");
   const whoLine = $("whoLine");
+  const importView = $("importView");
+  const fileInput = $("fileInput");
+  const fileBtn = $("fileBtn");
+  const importStatus = $("importStatus");
+  const importBack = $("importBack");
+  const listView = $("listView");
   const summaryLine = $("summaryLine");
+  const statusLine = $("statusLine");
   const searchInput = $("searchInput");
   const sortSelect = $("sortSelect");
-  const sortNote = $("sortNote");
-  const listEl = $("list");
-  const listView = $("listView");
   const selBar = $("selBar");
   const selAll = $("selAll");
   const queueBtn = $("queueBtn");
+  const listEl = $("list");
   const queueBox = $("queueBox");
   const qProgress = $("qProgress");
   const qBarFill = $("qBarFill");
@@ -192,26 +205,32 @@
   const qSound = $("qSound");
   const qExit = $("qExit");
 
+  const DATA_KEY = "pnData";
   const QUEUE_KEY = "pnQueue";
   const PREFS_KEY = "pnPrefs";
-  const STATUS_KEY = "pnSyncStatus";
 
-  let currentResult = null;
+  let data = null; // { importedAt, fileDate, followingCount, followersCount, notFollowingBack: [{ username, href, followedAt }] }
+  let queue = null; // { pending: [conta], total, done, skipped }
+  let showImport = false;
   let filterText = "";
   let sortMode = "recent"; // "recent" | "oldest" | "name"
-  const selected = new Set();
-  let queue = null; // { pending: [user], total, done, skipped }
+  const selected = new Set(); // @ em minúsculas
   let dailyCount = 0;
   let dailyCap = 30;
   let cooldownTimer = null;
 
+  // --- Textos e formatação -------------------------------------------------
+
   const ERROR_MESSAGES = {
-    NOT_LOGGED_IN: "Você precisa estar logado no instagram.com.",
-    RATE_LIMITED: "O Instagram limitou as requisições. A Peneira ficou pausada por 6 horas — evite usar o Instagram em excesso nesse período.",
-    ACCOUNT_LIMITED: "O Instagram sinalizou uma limitação de ação nesta conta. A Peneira ficou pausada por 7 dias. Siga o que o app pedir e evite qualquer ferramenta de terceiros até a limitação sumir.",
+    NOT_LOGGED_IN: "Entre no instagram.com nesta aba pra usar o botão de unfollow.",
+    RATE_LIMITED: "O Instagram limitou os pedidos. A Peneira ficou pausada por 6 horas.",
+    ACCOUNT_LIMITED: "O Instagram sinalizou uma limitação de ação nesta conta. A Peneira ficou pausada por 7 dias. Siga o que o app pedir.",
     UNFOLLOW_FAILED: "O Instagram não confirmou esse unfollow. Tente de novo mais tarde ou pule.",
-    DAILY_CAP: "Limite de unfollows de hoje atingido. A fila fica salva — continue amanhã.",
-    EMPTY_FOLLOWING: "O Instagram devolveu vazia a lista de quem você segue, então nada foi gravado. Isso costuma acontecer enquanto a conta está limitada — espere algumas horas e sincronize de novo.",
+    DAILY_CAP: "Limite de hoje atingido. A fila fica salva — continue amanhã.",
+    FILE_HTML: "Este arquivo está em HTML. Baixe de novo escolhendo o formato JSON.",
+    FILE_NO_FOLLOWING: "Não encontrei a lista de quem você segue nesse arquivo. Confira se escolheu Seguidores e seguindo.",
+    FILE_NO_FOLLOWERS: "Não encontrei a lista dos seus seguidores nesse arquivo. Confira se escolheu Seguidores e seguindo.",
+    FILE_BAD: "Não consegui abrir esse arquivo.",
   };
 
   // "hoje às 18:40", "amanhã às 09:15" ou "03/12 às 10:00".
@@ -225,21 +244,20 @@
     return `${d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} às ${time}`;
   }
 
+  const formatDate = (ts) => new Date(ts).toLocaleDateString("pt-BR");
+
   function friendlyError(err) {
-    if (err.startsWith("BLOCKED:")) {
-      const [, until, reason] = err.split(":");
-      return `Pausado por segurança (${reason}) até ${formatWhen(until)}.`;
-    }
-    if (err.startsWith("COOLDOWN_SYNC:")) {
-      return `A próxima sincronização completa fica liberada ${formatWhen(err.split(":")[1])}. A lista salva continua valendo e é atualizada a cada unfollow.`;
-    }
-    if (err.startsWith("COOLDOWN_UNFOLLOW:")) {
-      return `Espere ${err.split(":")[1]}s antes do próximo unfollow.`;
-    }
-    if (/extension context invalidated/i.test(err)) {
-      return "A extensão foi atualizada/recarregada. Atualize esta página (F5) e tente de novo.";
-    }
+    if (err.startsWith("BLOCKED:")) return `Pausado por segurança até ${formatWhen(err.split(":")[1])}.`;
+    if (err.startsWith("COOLDOWN_UNFOLLOW:")) return `Espere ${err.split(":")[1]}s antes do próximo unfollow.`;
+    if (/extension context invalidated/i.test(err)) return "A extensão foi atualizada. Atualize esta página (F5) e tente de novo.";
     return ERROR_MESSAGES[err] || `Erro: ${err}`;
+  }
+
+  // Mensagem pra quando a conta não existe mais ou você já não a segue.
+  function removedNote(status, username) {
+    return status === "not_found"
+      ? `@${username} não existe mais ou mudou de nome. Tirado da lista.`
+      : `Você já não segue @${username}. Tirado da lista.`;
   }
 
   function colorFromUsername(username) {
@@ -249,135 +267,256 @@
   }
 
   function makeAvatar(u) {
-    const wrap = document.createElement("div");
-    wrap.className = "avatar";
-    wrap.style.background = colorFromUsername(u.username);
-    wrap.textContent = (u.username[0] || "?").toUpperCase();
-    if (u.avatar) {
-      const img = document.createElement("img");
-      img.alt = "";
-      img.addEventListener("load", () => wrap.replaceChildren(img), { once: true });
-      img.src = u.avatar;
-    }
-    return wrap;
+    const el = document.createElement("div");
+    el.className = "avatar";
+    el.style.background = colorFromUsername(u.username);
+    el.textContent = (u.username[0] || "?").toUpperCase();
+    return el;
   }
 
   function makeInfo(u) {
     const info = document.createElement("div");
     info.className = "u-info";
-    const uname = document.createElement("a");
-    uname.className = "uname";
-    uname.href = `https://www.instagram.com/${encodeURIComponent(u.username)}/`;
-    uname.target = "_blank";
-    uname.rel = "noopener noreferrer";
-    uname.textContent = "@" + u.username;
-    info.appendChild(uname);
-    if (u.fullName) {
-      const fname = document.createElement("div");
-      fname.className = "fname";
-      fname.textContent = u.fullName;
-      info.appendChild(fname);
+    const link = document.createElement("a");
+    link.className = "uname";
+    link.href = `https://www.instagram.com/${encodeURIComponent(u.username)}/`;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = "@" + u.username;
+    info.appendChild(link);
+    if (u.followedAt) {
+      const since = document.createElement("div");
+      since.className = "since";
+      since.textContent = `seguiu em ${formatDate(u.followedAt)}`;
+      info.appendChild(since);
     }
     return info;
   }
 
-  // followRank vem da sincronização: 0 = seguido mais recentemente. Listas
-  // sincronizadas antes dessa opção não têm o campo e ficam por nome.
-  function hasFollowOrder() {
-    return !!currentResult && currentResult.notFollowingBack.every((u) => typeof u.followRank === "number");
+  // --- Leitura do arquivo oficial ------------------------------------------
+
+  // Leitor de .zip mínimo (sem bibliotecas): lê o diretório central e
+  // descompacta só os arquivos pedidos, com o descompressor do próprio Chrome.
+  async function readZip(file) {
+    const buf = new Uint8Array(await file.arrayBuffer());
+    const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+    let eocd = -1;
+    for (let i = buf.length - 22; i >= Math.max(0, buf.length - 22 - 65535); i--) {
+      if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    }
+    if (eocd < 0) throw new Error("FILE_BAD");
+    const count = dv.getUint16(eocd + 10, true);
+    let p = dv.getUint32(eocd + 16, true);
+    const entries = [];
+    for (let n = 0; n < count; n++) {
+      if (dv.getUint32(p, true) !== 0x02014b50) throw new Error("FILE_BAD");
+      const method = dv.getUint16(p + 10, true);
+      const compSize = dv.getUint32(p + 20, true);
+      const nameLen = dv.getUint16(p + 28, true);
+      const extraLen = dv.getUint16(p + 30, true);
+      const commentLen = dv.getUint16(p + 32, true);
+      const localOffset = dv.getUint32(p + 42, true);
+      const name = new TextDecoder().decode(buf.subarray(p + 46, p + 46 + nameLen));
+      entries.push({
+        name,
+        read: async () => {
+          if (dv.getUint32(localOffset, true) !== 0x04034b50) throw new Error("FILE_BAD");
+          const start = localOffset + 30 + dv.getUint16(localOffset + 26, true) + dv.getUint16(localOffset + 28, true);
+          const raw = buf.subarray(start, start + compSize);
+          if (method === 0) return new TextDecoder().decode(raw);
+          if (method !== 8) throw new Error("FILE_BAD");
+          const stream = new Blob([raw]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+          return new TextDecoder().decode(await new Response(stream).arrayBuffer());
+        },
+      });
+      p += 46 + nameLen + extraLen + commentLen;
+    }
+    return entries;
   }
+
+  const baseName = (path) => path.split("/").pop().toLowerCase();
+  const isFollowingFile = (path) => baseName(path) === "following.json";
+  const isFollowersFile = (path) => /^followers(_\d+)?\.json$/.test(baseName(path));
+  const isHtmlExportFile = (path) => /^(following|followers(_\d+)?)\.html$/.test(baseName(path));
+
+  // Formatos do export variam entre versões: lista direta ou objeto com
+  // "relationships_*"; o @ pode estar em "value", em "title" ou só no link.
+  function entriesOf(json) {
+    if (Array.isArray(json)) return json;
+    if (json && typeof json === "object") {
+      for (const key of Object.keys(json)) {
+        if (key.startsWith("relationships_") && Array.isArray(json[key])) return json[key];
+      }
+    }
+    return null;
+  }
+
+  function toAccount(item) {
+    const s = (item && Array.isArray(item.string_list_data) && item.string_list_data[0]) || {};
+    let username = s.value || (item && item.title) || "";
+    if (!username && s.href) username = s.href.replace(/\/+$/, "").split("/").pop();
+    username = String(username).replace(/^@/, "").trim();
+    if (!username) return null;
+    return { username, followedAt: s.timestamp ? s.timestamp * 1000 : null };
+  }
+
+  async function importFiles(fileList) {
+    const files = Array.from(fileList);
+    let followingText = null;
+    const followersTexts = [];
+    let sawHtml = false;
+    let fileDate = 0;
+
+    for (const file of files) {
+      fileDate = Math.max(fileDate, file.lastModified || 0);
+      const name = file.name.toLowerCase();
+      if (name.endsWith(".zip")) {
+        for (const entry of await readZip(file)) {
+          if (isFollowingFile(entry.name)) followingText = await entry.read();
+          else if (isFollowersFile(entry.name)) followersTexts.push(await entry.read());
+          else if (isHtmlExportFile(entry.name)) sawHtml = true;
+        }
+      } else if (isFollowingFile(name)) {
+        followingText = await file.text();
+      } else if (isFollowersFile(name)) {
+        followersTexts.push(await file.text());
+      } else if (name.endsWith(".html")) {
+        sawHtml = true;
+      }
+    }
+
+    if (!followingText && !followersTexts.length && sawHtml) throw new Error("FILE_HTML");
+    if (!followingText) throw new Error("FILE_NO_FOLLOWING");
+    if (!followersTexts.length) throw new Error("FILE_NO_FOLLOWERS");
+
+    const parse = (text) => {
+      try { return entriesOf(JSON.parse(text)); } catch (_) { throw new Error("FILE_BAD"); }
+    };
+    const followingRaw = parse(followingText);
+    if (!followingRaw || !followingRaw.length) throw new Error("FILE_NO_FOLLOWING");
+    const following = followingRaw.map(toAccount).filter(Boolean);
+    const followers = followersTexts.flatMap((t) => parse(t) || []).map(toAccount).filter(Boolean);
+
+    const followerSet = new Set(followers.map((u) => u.username.toLowerCase()));
+    const seen = new Set();
+    const notFollowingBack = [];
+    for (const u of following) {
+      const key = u.username.toLowerCase();
+      if (followerSet.has(key) || seen.has(key)) continue;
+      seen.add(key);
+      notFollowingBack.push(u);
+    }
+
+    return {
+      importedAt: Date.now(),
+      fileDate: fileDate || Date.now(),
+      followingCount: following.length,
+      followersCount: followers.length,
+      notFollowingBack,
+    };
+  }
+
+  fileBtn.addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", async () => {
+    if (!fileInput.files.length) return;
+    fileBtn.disabled = true;
+    importStatus.classList.remove("alert");
+    importStatus.textContent = "Lendo o arquivo...";
+    try {
+      data = await importFiles(fileInput.files);
+      await chrome.storage.local.set({ [DATA_KEY]: data });
+      selected.clear();
+      showImport = false;
+      importStatus.textContent = "";
+      statusLine.classList.remove("alert");
+      statusLine.textContent = `Arquivo importado: você segue ${data.followingCount} e é seguido por ${data.followersCount} — ${data.notFollowingBack.length} não seguem de volta.`;
+      render();
+    } catch (err) {
+      importStatus.classList.add("alert");
+      importStatus.textContent = friendlyError(err.message || String(err));
+    } finally {
+      fileBtn.disabled = false;
+      fileInput.value = "";
+    }
+  });
+
+  // --- Lista -----------------------------------------------------------------
 
   function sortUsers(users) {
     const list = [...users];
-    if (sortMode === "name" || !hasFollowOrder()) return list.sort((a, b) => a.username.localeCompare(b.username));
-    return list.sort((a, b) => (sortMode === "oldest" ? b.followRank - a.followRank : a.followRank - b.followRank));
+    if (sortMode === "name") return list.sort((a, b) => a.username.localeCompare(b.username));
+    const t = (u) => u.followedAt || 0;
+    return list.sort((a, b) => (sortMode === "oldest" ? t(a) - t(b) : t(b) - t(a)));
   }
 
   function filteredUsers() {
-    if (!currentResult) return [];
-    return sortUsers(currentResult.notFollowingBack).filter((u) =>
-      !filterText || u.username.toLowerCase().includes(filterText) || (u.fullName || "").toLowerCase().includes(filterText)
-    );
-  }
-
-  async function savePrefs() {
-    await chrome.storage.local.set({ [PREFS_KEY]: { sound: qSound.checked, sort: sortMode } });
+    if (!data) return [];
+    return sortUsers(data.notFollowingBack).filter((u) => !filterText || u.username.toLowerCase().includes(filterText));
   }
 
   function updateSelectionUi() {
     const visible = filteredUsers();
-    const visibleSelected = visible.filter((u) => selected.has(String(u.id))).length;
+    const visibleSelected = visible.filter((u) => selected.has(u.username.toLowerCase())).length;
     selAll.checked = visible.length > 0 && visibleSelected === visible.length;
     selAll.indeterminate = visibleSelected > 0 && visibleSelected < visible.length;
     queueBtn.textContent = `Montar fila (${selected.size})`;
     queueBtn.disabled = selected.size === 0;
   }
 
-  function updateSummary() {
-    if (!currentResult) return;
-    const { followingCount, followersCount, notFollowingBack } = currentResult;
-    summaryLine.textContent = `Você segue ${followingCount} · é seguido por ${followersCount} · ${notFollowingBack.length} não seguem de volta`;
+  function updateHeader() {
+    whoLine.textContent = data
+      ? `Arquivo de ${formatDate(data.fileDate)} · importado ${formatWhen(data.importedAt)}`
+      : "Nenhum arquivo importado ainda.";
+    if (data) summaryLine.textContent = `Você segue ${data.followingCount} · é seguido por ${data.followersCount} · ${data.notFollowingBack.length} não seguem de volta`;
+  }
+
+  async function removeAccount(username) {
+    if (!data) return;
+    const key = username.toLowerCase();
+    data.notFollowingBack = data.notFollowingBack.filter((u) => u.username.toLowerCase() !== key);
+    selected.delete(key);
+    await chrome.storage.local.set({ [DATA_KEY]: data });
+    updateHeader();
   }
 
   function render() {
-    const inQueue = !!queue;
-    queueBox.hidden = !inQueue;
-    listView.hidden = inQueue;
-    listEl.hidden = inQueue;
-    if (inQueue) return renderQueue();
+    const view = queue ? "queue" : !data || showImport ? "import" : "list";
+    importView.hidden = view !== "import";
+    queueBox.hidden = view !== "queue";
+    listView.hidden = view !== "list";
+    listEl.hidden = view !== "list";
+    importBack.hidden = !data;
+    updateHeader();
+    if (view === "queue") return renderQueue();
+    if (view !== "list") return;
 
-    if (!currentResult) {
-      whoLine.textContent = "Nenhum dado sincronizado ainda.";
-      summaryLine.textContent = "";
-      selBar.hidden = true;
-      sortNote.hidden = true;
-      listEl.innerHTML = "";
-      return;
-    }
-
-    sortNote.hidden = sortMode === "name" || hasFollowOrder();
-    const { me, updatedAt, notFollowingBack } = currentResult;
-    whoLine.textContent = `${me ? "@" + me : "Sua conta"} · atualizado ${new Date(updatedAt).toLocaleString("pt-BR")}`;
-    updateSummary();
-
-    // Quem já saiu da lista (unfollow feito) não pode continuar selecionado.
-    const ids = new Set(notFollowingBack.map((u) => String(u.id)));
-    for (const id of [...selected]) if (!ids.has(id)) selected.delete(id);
-
-    const filtered = filteredUsers();
-    selBar.hidden = notFollowingBack.length === 0;
+    const ids = new Set(data.notFollowingBack.map((u) => u.username.toLowerCase()));
+    for (const k of [...selected]) if (!ids.has(k)) selected.delete(k);
+    selBar.hidden = data.notFollowingBack.length === 0;
     updateSelectionUi();
 
+    const filtered = filteredUsers();
     if (filtered.length === 0) {
-      // Lista de "seguindo" vazia é falha de carregamento, não um resultado.
-      const emptyText = currentResult.followingCount === 0
-        ? "A lista de quem você segue veio vazia. Clique em Sincronizar dados para tentar de novo."
-        : notFollowingBack.length === 0
-          ? "Todo mundo que você segue, te segue de volta."
-          : "Nenhum resultado para o filtro.";
-      listEl.innerHTML = `<div class="empty">${emptyText}</div>`;
+      listEl.innerHTML = `<div class="empty">${data.notFollowingBack.length === 0 ? "Todo mundo que você segue, te segue de volta." : "Nenhum resultado para o filtro."}</div>`;
       return;
     }
-
     listEl.innerHTML = "";
     for (const u of filtered) {
+      const key = u.username.toLowerCase();
       const li = document.createElement("li");
-
       const check = document.createElement("input");
       check.type = "checkbox";
-      check.checked = selected.has(String(u.id));
+      check.checked = selected.has(key);
       check.setAttribute("aria-label", `Selecionar @${u.username}`);
       check.addEventListener("change", () => {
-        if (check.checked) selected.add(String(u.id));
-        else selected.delete(String(u.id));
+        if (check.checked) selected.add(key);
+        else selected.delete(key);
         updateSelectionUi();
       });
-
       const btn = document.createElement("button");
       btn.className = "unfollow-btn";
       btn.textContent = "Deixar de seguir";
-      btn.addEventListener("click", () => handleUnfollowClick(u, btn, li));
-
+      btn.addEventListener("click", () => handleListUnfollowClick(u, btn, li));
       li.append(check, makeAvatar(u), makeInfo(u), btn);
       listEl.appendChild(li);
     }
@@ -390,7 +529,6 @@
     let remaining = seconds;
     const tick = () => {
       for (const b of buttons()) {
-        b.dataset.cooldown = "1";
         b.disabled = true;
         b.textContent = `Aguarde ${remaining}s`;
       }
@@ -398,7 +536,6 @@
       if (remaining < 0) {
         clearInterval(timer);
         for (const b of buttons()) {
-          delete b.dataset.cooldown;
           b.disabled = false;
           b.textContent = "Deixar de seguir";
         }
@@ -408,7 +545,7 @@
     const timer = setInterval(tick, 1000);
   }
 
-  function handleUnfollowClick(user, btn, li) {
+  function handleListUnfollowClick(user, btn, li) {
     if (btn.dataset.armed !== "1") {
       btn.dataset.armed = "1";
       btn.textContent = "Confirmar?";
@@ -428,29 +565,28 @@
   async function performListUnfollow(user, btn, li) {
     btn.disabled = true;
     btn.textContent = "...";
+    statusLine.classList.remove("alert");
     try {
-      const res = await chrome.runtime.sendMessage({ type: "UNFOLLOW", userId: user.id });
+      const res = await chrome.runtime.sendMessage({ type: "UNFOLLOW_BY_USERNAME", username: user.username });
       if (!res.ok) throw new Error(res.error);
-      dailyCount = res.dailyCount ?? dailyCount;
-      removeFromResult(user.id);
-      selected.delete(String(user.id));
+      await removeAccount(user.username);
       li.remove();
-      updateSummary();
       updateSelectionUi();
-      statusLine.textContent = `@${user.username} deixou de ser seguido. Hoje: ${dailyCount} de ${dailyCap}.`;
+      if (res.status === "done") {
+        dailyCount = res.dailyCount ?? dailyCount;
+        statusLine.textContent = `@${user.username} deixou de ser seguido. Hoje: ${dailyCount} de ${dailyCap}.`;
+      } else {
+        statusLine.textContent = removedNote(res.status, user.username);
+      }
       if (res.cooldownSeconds) startListCooldown(res.cooldownSeconds);
     } catch (err) {
+      statusLine.classList.add("alert");
       statusLine.textContent = friendlyError(err.message || String(err));
       btn.disabled = false;
       btn.dataset.armed = "0";
       btn.classList.remove("confirm");
       btn.textContent = "Deixar de seguir";
     }
-  }
-
-  function removeFromResult(userId) {
-    if (!currentResult) return;
-    currentResult.notFollowingBack = currentResult.notFollowingBack.filter((u) => String(u.id) !== String(userId));
   }
 
   // --- Fila assistida -------------------------------------------------------
@@ -462,12 +598,12 @@
 
   async function startQueue() {
     // A fila segue a mesma ordem escolhida na lista.
-    const users = sortUsers(currentResult.notFollowingBack).filter((u) => selected.has(String(u.id)));
+    const users = sortUsers(data.notFollowingBack).filter((u) => selected.has(u.username.toLowerCase()));
     if (users.length === 0) return;
     queue = { pending: users, total: users.length, done: 0, skipped: 0 };
     selected.clear();
     await saveQueue();
-    qMeta.textContent = "";
+    setMeta("");
     render();
   }
 
@@ -476,14 +612,10 @@
     qMeta.classList.toggle("alert", alert);
   }
 
-  function capReached() {
-    return dailyCount >= dailyCap;
-  }
+  const capReached = () => dailyCount >= dailyCap;
 
   function dailyNote() {
-    if (capReached()) {
-      return { text: `Limite de hoje atingido (${dailyCount} de ${dailyCap}). A fila fica salva — continue amanhã.`, alert: true };
-    }
+    if (capReached()) return { text: `Limite de hoje atingido (${dailyCount} de ${dailyCap}). A fila fica salva — continue amanhã.`, alert: true };
     return { text: `Hoje: ${dailyCount} de ${dailyCap} unfollows.`, alert: false };
   }
 
@@ -492,7 +624,6 @@
     const finished = queue.pending.length === 0;
     qProgress.textContent = finished ? `${queue.total} de ${queue.total}` : `${handled + 1} de ${queue.total}`;
     qBarFill.style.width = `${Math.round((handled / queue.total) * 100)}%`;
-
     qActive.hidden = finished;
     qActions.hidden = finished;
     qFoot.hidden = finished;
@@ -501,7 +632,10 @@
     if (finished) {
       clearCooldown();
       qDoneText.textContent = `Fila concluída: ${queue.done} deixado${queue.done === 1 ? "" : "s"} de seguir, ${queue.skipped} pulado${queue.skipped === 1 ? "" : "s"}.`;
-      setMeta(dailyNote().text, dailyNote().alert);
+      if (!qMeta.dataset.sticky) {
+        const note = dailyNote();
+        setMeta(note.text, note.alert);
+      }
       return;
     }
 
@@ -515,8 +649,10 @@
       qUnfollow.disabled = false;
       qUnfollow.textContent = "Deixar de seguir";
     }
-    const note = dailyNote();
-    if (!qMeta.dataset.sticky) setMeta(note.text, note.alert);
+    if (!qMeta.dataset.sticky) {
+      const note = dailyNote();
+      setMeta(note.text, note.alert);
+    }
   }
 
   function clearCooldown() {
@@ -544,8 +680,8 @@
     cooldownTimer = setInterval(tick, 1000);
   }
 
-  // Aviso de "próximo liberado": um bipe curto, e, se a aba estiver em
-  // segundo plano, uma notificação do sistema e um prefixo no título da aba.
+  // Aviso de "próximo liberado": bipe curto e, com a aba em segundo plano,
+  // notificação do sistema e "(Liberado)" no título da aba.
   let originalTitle = null;
   function announceReady(user) {
     if (!qSound.checked) return;
@@ -581,12 +717,18 @@
     qUnfollow.textContent = "...";
     delete qMeta.dataset.sticky;
     try {
-      const res = await chrome.runtime.sendMessage({ type: "UNFOLLOW", userId: user.id });
+      const res = await chrome.runtime.sendMessage({ type: "UNFOLLOW_BY_USERNAME", username: user.username });
       if (!res.ok) throw new Error(res.error);
-      dailyCount = res.dailyCount ?? dailyCount;
-      removeFromResult(user.id);
+      await removeAccount(user.username);
       queue.pending.shift();
-      queue.done += 1;
+      if (res.status === "done") {
+        queue.done += 1;
+        dailyCount = res.dailyCount ?? dailyCount;
+      } else {
+        queue.skipped += 1;
+        qMeta.dataset.sticky = "1";
+        setMeta(removedNote(res.status, user.username));
+      }
       await saveQueue();
       if (queue.pending.length && res.cooldownSeconds) startQueueCooldown(res.cooldownSeconds);
       renderQueue();
@@ -646,12 +788,17 @@
 
   // --- Carregamento e eventos ----------------------------------------------
 
+  async function savePrefs() {
+    await chrome.storage.local.set({ [PREFS_KEY]: { sound: qSound.checked, sort: sortMode } });
+  }
+
   async function loadFromStorage() {
-    const data = await chrome.storage.local.get(["igUnfollowCheckerResult", QUEUE_KEY, PREFS_KEY]);
-    if (data.igUnfollowCheckerResult) currentResult = data.igUnfollowCheckerResult;
-    if (data[QUEUE_KEY]) queue = data[QUEUE_KEY];
-    if (data[PREFS_KEY] && typeof data[PREFS_KEY].sound === "boolean") qSound.checked = data[PREFS_KEY].sound;
-    if (data[PREFS_KEY] && ["recent", "oldest", "name"].includes(data[PREFS_KEY].sort)) sortMode = data[PREFS_KEY].sort;
+    const stored = await chrome.storage.local.get([DATA_KEY, QUEUE_KEY, PREFS_KEY]);
+    if (stored[DATA_KEY]) data = stored[DATA_KEY];
+    if (stored[QUEUE_KEY]) queue = stored[QUEUE_KEY];
+    const prefs = stored[PREFS_KEY] || {};
+    if (typeof prefs.sound === "boolean") qSound.checked = prefs.sound;
+    if (["recent", "oldest", "name"].includes(prefs.sort)) sortMode = prefs.sort;
     sortSelect.value = sortMode;
     try {
       const res = await chrome.runtime.sendMessage({ type: "GET_DAILY" });
@@ -661,62 +808,30 @@
       }
     } catch (_) {}
     render();
-    const { [STATUS_KEY]: status } = await chrome.storage.local.get(STATUS_KEY);
-    showSyncStatus(status, true);
   }
 
-  // --- Sincronização (o andamento chega pelo storage) -----------------------
-
-  const STAGE_LABEL = { following: "quem você segue", followers: "seus seguidores" };
-
-  function showSyncStatus(status, onLoad = false) {
-    if (!status) return;
-    if (status.state === "running") {
-      // Sem novidade há mais de 1 min: o Chrome encerrou a sincronização
-      // no meio. O que já foi lido está salvo.
-      const stale = Date.now() - status.at > 60 * 1000;
-      if (stale) {
-        syncBtn.disabled = false;
-        statusLine.textContent = `Sincronização interrompida (${status.count || 0} de ${STAGE_LABEL[status.stage] || "contas"} já lidos). Clique em Sincronizar para continuar de onde parou.`;
-      } else {
-        syncBtn.disabled = true;
-        statusLine.textContent = `Carregando ${STAGE_LABEL[status.stage] || "listas"}... (${status.count || 0})`;
-      }
-    } else if (status.state === "error") {
-      syncBtn.disabled = false;
-      statusLine.textContent = friendlyError(status.error || "");
-    } else if (status.state === "done" && !onLoad) {
-      syncBtn.disabled = false;
-      statusLine.textContent = "Sincronização concluída.";
-    }
-  }
-
-  chrome.storage.onChanged.addListener(async (changes, area) => {
-    if (area !== "local") return;
-    if (changes.igUnfollowCheckerResult && changes.igUnfollowCheckerResult.newValue && !queue) {
-      currentResult = changes.igUnfollowCheckerResult.newValue;
+  // Outra aba importou um arquivo novo: atualiza aqui também.
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "local" && changes[DATA_KEY] && !queue) {
+      data = changes[DATA_KEY].newValue || null;
       render();
     }
-    if (changes[STATUS_KEY]) showSyncStatus(changes[STATUS_KEY].newValue);
   });
 
-  syncBtn.addEventListener("click", async () => {
-    syncBtn.disabled = true;
-    statusLine.textContent = "Iniciando sincronização...";
-    try {
-      const res = await chrome.runtime.sendMessage({ type: "SYNC" });
-      if (!res.ok) throw new Error(res.error);
-      statusLine.textContent = res.resumed ? "Continuando a sincronização de onde parou..." : "Sincronizando... isso leva alguns minutos em contas grandes.";
-    } catch (err) {
-      statusLine.textContent = friendlyError(err.message || String(err));
-      syncBtn.disabled = false;
-    }
+  $("importAgain").addEventListener("click", () => {
+    showImport = true;
+    importStatus.textContent = "";
+    render();
   });
-
+  importBack.addEventListener("click", () => {
+    showImport = false;
+    render();
+  });
   selAll.addEventListener("change", () => {
     for (const u of filteredUsers()) {
-      if (selAll.checked) selected.add(String(u.id));
-      else selected.delete(String(u.id));
+      const key = u.username.toLowerCase();
+      if (selAll.checked) selected.add(key);
+      else selected.delete(key);
     }
     render();
   });
@@ -731,17 +846,14 @@
     savePrefs();
     render();
   });
-  $("closeBtn").addEventListener("click", () => { panel.hidden = true; });
-
-  chrome.runtime.onMessage.addListener((msg) => {
-    if (msg?.type === "TOGGLE_PANEL") {
-      panel.hidden = !panel.hidden;
-    }
-  });
-
   searchInput.addEventListener("input", () => {
     filterText = searchInput.value.trim().toLowerCase();
     render();
+  });
+  $("closeBtn").addEventListener("click", () => { panel.hidden = true; });
+
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (msg?.type === "TOGGLE_PANEL") panel.hidden = !panel.hidden;
   });
 
   loadFromStorage();

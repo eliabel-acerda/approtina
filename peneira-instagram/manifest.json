@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Peneira — quem não te segue (Instagram)",
-  "version": "1.0.0",
-  "description": "Selecione quem não te segue de volta e deixe de seguir em fila, um clique por perfil. Uso pessoal.",
+  "version": "2.0.0",
+  "description": "Importe o arquivo oficial do Instagram, veja quem não te segue de volta e deixe de seguir um por vez. Uso pessoal.",
   "action": {
     "default_icon": {
       "16": "icons/icon16.png",
@@ -30,5 +30,5 @@
   ],
   "permissions": ["storage", "cookies", "notifications"],
   "host_permissions": ["https://www.instagram.com/*"],
-  "minimum_chrome_version": "102"
+  "minimum_chrome_version": "103"
 }
