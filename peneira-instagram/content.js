@@ -65,7 +65,8 @@
       ul#list li{display:flex; align-items:center; gap:8px; padding:6px; border-radius:8px;}
       ul#list li:hover{background:var(--panel);}
       ul#list li input[type=checkbox]{width:16px; height:16px; flex:none; accent-color:var(--accent); cursor:pointer;}
-      .avatar{width:32px; height:32px; border-radius:50%; flex:none; display:flex; align-items:center; justify-content:center; color:#fff; font-weight:700; font-size:13px;}
+      .avatar{width:32px; height:32px; border-radius:50%; flex:none; overflow:hidden; display:flex; align-items:center; justify-content:center; color:#fff; font-weight:700; font-size:13px;}
+      .avatar img{width:100%; height:100%; object-fit:cover; display:block;}
       .u-info{flex:1; min-width:0;}
       .uname{display:block; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--ink); text-decoration:none;}
       .uname:hover{color:var(--accent); text-decoration:underline;}
@@ -266,11 +267,19 @@
     return `hsl(${hash % 360}, 45%, 42%)`;
   }
 
+  // Inicial do @; se a fila já buscou a foto, ela entra no lugar quando
+  // carregar (se falhar, fica a inicial).
   function makeAvatar(u) {
     const el = document.createElement("div");
     el.className = "avatar";
     el.style.background = colorFromUsername(u.username);
     el.textContent = (u.username[0] || "?").toUpperCase();
+    if (u.avatar) {
+      const img = document.createElement("img");
+      img.alt = "";
+      img.addEventListener("load", () => el.replaceChildren(img), { once: true });
+      img.src = u.avatar;
+    }
     return el;
   }
 
@@ -641,6 +650,7 @@
 
     const u = queue.pending[0];
     qCard.replaceChildren(makeAvatar(u), makeInfo(u));
+    lookupCurrent();
     if (capReached()) {
       clearCooldown();
       qUnfollow.disabled = true;
@@ -711,13 +721,56 @@
     }
   });
 
+  // Busca a foto e o número do perfil da vez (1 pedido), uma vez por perfil.
+  // Se você já não segue a conta, ou ela não existe mais, ela sai sozinha.
+  let lookupInFlight = null;
+  async function lookupCurrent() {
+    const u = queue && queue.pending[0];
+    if (!u || u.lookedUp || lookupInFlight === u.username) return;
+    lookupInFlight = u.username;
+    const stillCurrent = () => queue && queue.pending[0] && queue.pending[0].username === u.username;
+    try {
+      const res = await chrome.runtime.sendMessage({ type: "LOOKUP", username: u.username });
+      if (!stillCurrent()) return;
+      if (!res || !res.ok) {
+        const err = (res && res.error) || "";
+        if (err.startsWith("LOOKUP_WAIT:")) {
+          const wait = (Number(err.split(":")[1]) || 10) * 1000 + 200;
+          setTimeout(() => { if (stillCurrent()) lookupCurrent(); }, wait);
+        } else {
+          // Limite de buscas, pausa ou sem login: fica a inicial; o clique
+          // de unfollow faz a busca e mostra o erro, se houver.
+          queue.pending[0].lookedUp = true;
+        }
+        return;
+      }
+      if (res.status === "found" && res.following) {
+        Object.assign(queue.pending[0], { id: res.id, avatar: res.avatar, lookedUp: true });
+        await saveQueue();
+        qCard.replaceChildren(makeAvatar(queue.pending[0]), makeInfo(queue.pending[0]));
+        return;
+      }
+      await removeAccount(u.username);
+      queue.pending.shift();
+      queue.skipped += 1;
+      qMeta.dataset.sticky = "1";
+      setMeta(removedNote(res.status === "found" ? "already" : "not_found", u.username));
+      await saveQueue();
+      renderQueue();
+    } catch (_) {
+      // extensão recarregada no meio: tenta de novo na próxima vez que a fila aparecer
+    } finally {
+      if (lookupInFlight === u.username) lookupInFlight = null;
+    }
+  }
+
   async function queueUnfollow() {
     const user = queue.pending[0];
     qUnfollow.disabled = true;
     qUnfollow.textContent = "...";
     delete qMeta.dataset.sticky;
     try {
-      const res = await chrome.runtime.sendMessage({ type: "UNFOLLOW_BY_USERNAME", username: user.username });
+      const res = await chrome.runtime.sendMessage({ type: "UNFOLLOW_BY_USERNAME", username: user.username, id: user.id });
       if (!res.ok) throw new Error(res.error);
       await removeAccount(user.username);
       queue.pending.shift();

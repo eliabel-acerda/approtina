@@ -16,21 +16,30 @@ const UNFOLLOW_INTERVAL_JITTER_MS = 30 * 1000;
 const DAILY_UNFOLLOW_CAP = 30;
 const RATE_LIMIT_COOLDOWN_MS = 6 * 60 * 60 * 1000; // 6h após um 429
 const ACCOUNT_LIMITED_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000; // 7 dias após sinal de limitação
+// Busca da foto/número do perfil da vez na fila: no máximo 1 a cada 10s e 60 por dia.
+const LOOKUP_MIN_INTERVAL_MS = 10 * 1000;
+const DAILY_LOOKUP_CAP = 60;
 
 function todayKey() {
   const d = new Date();
   return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
 }
 
-async function getDailyCount() {
+async function getDaily() {
   const { [DAILY_KEY]: s } = await chrome.storage.local.get(DAILY_KEY);
-  return s && s.day === todayKey() ? s.count : 0;
+  return s && s.day === todayKey() ? { count: s.count || 0, lookups: s.lookups || 0 } : { count: 0, lookups: 0 };
 }
 
-async function bumpDailyCount() {
-  const count = (await getDailyCount()) + 1;
-  await chrome.storage.local.set({ [DAILY_KEY]: { day: todayKey(), count } });
-  return count;
+async function getDailyCount() {
+  return (await getDaily()).count;
+}
+
+// field: "count" (unfollows) ou "lookups" (buscas de perfil)
+async function bumpDaily(field) {
+  const daily = await getDaily();
+  daily[field] += 1;
+  await chrome.storage.local.set({ [DAILY_KEY]: { day: todayKey(), ...daily } });
+  return daily[field];
 }
 
 async function getSafetyState() {
@@ -86,9 +95,40 @@ async function igFetch(url, { headers = {}, ...options } = {}) {
   }
 }
 
-// Um clique = um unfollow, em 2 pedidos. Bloqueio, limite do dia e pausa
-// entre unfollows são checados antes de qualquer pedido sair.
-async function unfollowByUsername(username) {
+// Pergunta ao Instagram o número, a foto e se você ainda segue a conta.
+// null = a conta não existe mais (ou mudou de @).
+async function fetchProfile(username) {
+  try {
+    const info = await igFetch(`${BASE}/api/v1/users/web_profile_info/?username=${encodeURIComponent(username)}`);
+    const user = info && info.data && info.data.user;
+    if (!user || !user.id) return null;
+    return { id: String(user.id), avatar: user.profile_pic_url || "", following: user.followed_by_viewer !== false };
+  } catch (err) {
+    if (err.message === "NOT_FOUND") return null;
+    throw err;
+  }
+}
+
+// Busca do perfil da vez na fila (1 pedido), feita quando ele aparece na
+// tela. Assim o clique de unfollow só precisa do segundo pedido.
+async function lookupUser(username) {
+  await assertNotBlocked();
+  const state = await getSafetyState();
+  const now = Date.now();
+  if (state.nextLookupAllowedAt && now < state.nextLookupAllowedAt) {
+    throw new Error(`LOOKUP_WAIT:${Math.ceil((state.nextLookupAllowedAt - now) / 1000)}`);
+  }
+  if ((await getDaily()).lookups >= DAILY_LOOKUP_CAP) throw new Error("LOOKUP_CAP");
+  await patchSafetyState({ nextLookupAllowedAt: now + LOOKUP_MIN_INTERVAL_MS });
+  await bumpDaily("lookups");
+  const profile = await fetchProfile(username);
+  return profile ? { status: "found", ...profile } : { status: "not_found" };
+}
+
+// Um clique = um unfollow. Com o número da conta já buscado na fila, é 1
+// pedido; sem ele (lista), são 2. Bloqueio, limite do dia e pausa entre
+// unfollows são checados antes de qualquer pedido sair.
+async function unfollowByUsername(username, knownId) {
   await assertNotBlocked();
   if ((await getDailyCount()) >= DAILY_UNFOLLOW_CAP) throw new Error("DAILY_CAP");
   const state = await getSafetyState();
@@ -105,26 +145,30 @@ async function unfollowByUsername(username) {
   const cooldownSeconds = Math.ceil(cooldownMs / 1000);
   await patchSafetyState({ nextUnfollowAllowedAt: now + cooldownMs });
 
-  // 1) descobre o número da conta pelo @ (o arquivo oficial não traz).
-  let user;
+  // 1) descobre o número da conta pelo @ (o arquivo oficial não traz),
+  //    a menos que a fila já tenha buscado.
+  let userId = /^\d+$/.test(String(knownId || "")) ? String(knownId) : null;
+  if (!userId) {
+    const profile = await fetchProfile(username);
+    if (!profile) return { status: "not_found", cooldownSeconds };
+    if (!profile.following) return { status: "already", cooldownSeconds };
+    userId = profile.id;
+  }
+
+  // 2) deixa de seguir.
+  let data;
   try {
-    const info = await igFetch(`${BASE}/api/v1/users/web_profile_info/?username=${encodeURIComponent(username)}`);
-    user = info && info.data && info.data.user;
+    data = await igFetch(`${BASE}/api/v1/web/friendships/${userId}/unfollow/`, {
+      method: "POST",
+      headers: { "X-CSRFToken": csrftoken, "Content-Type": "application/x-www-form-urlencoded", Referer: `${BASE}/` },
+      body: "",
+    });
   } catch (err) {
     if (err.message === "NOT_FOUND") return { status: "not_found", cooldownSeconds };
     throw err;
   }
-  if (!user || !user.id) return { status: "not_found", cooldownSeconds };
-  if (user.followed_by_viewer === false) return { status: "already", cooldownSeconds };
-
-  // 2) deixa de seguir.
-  const data = await igFetch(`${BASE}/api/v1/web/friendships/${user.id}/unfollow/`, {
-    method: "POST",
-    headers: { "X-CSRFToken": csrftoken, "Content-Type": "application/x-www-form-urlencoded", Referer: `${BASE}/` },
-    body: "",
-  });
   if (data.status && data.status !== "ok") throw new Error("UNFOLLOW_FAILED");
-  const dailyCount = await bumpDailyCount();
+  const dailyCount = await bumpDaily("count");
   return { status: "done", cooldownSeconds, dailyCount };
 }
 
@@ -146,10 +190,17 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg?.type === "UNFOLLOW_BY_USERNAME") {
-    unfollowByUsername(String(msg.username || ""))
+    unfollowByUsername(String(msg.username || ""), msg.id)
       .then((r) => sendResponse({ ok: true, ...r }))
       .catch((err) => sendResponse({ ok: false, error: String(err.message || err) }));
     return true; // resposta assíncrona
+  }
+
+  if (msg?.type === "LOOKUP") {
+    lookupUser(String(msg.username || ""))
+      .then((r) => sendResponse({ ok: true, ...r }))
+      .catch((err) => sendResponse({ ok: false, error: String(err.message || err) }));
+    return true;
   }
 
   if (msg?.type === "GET_DAILY") {

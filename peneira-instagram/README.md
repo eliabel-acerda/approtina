@@ -37,10 +37,15 @@ Peneira já saem da lista na hora.
   disponível e, com a aba em segundo plano, aparece uma notificação. A fila
   fica salva entre sessões.
 
-Cada clique faz **2 pedidos** ao Instagram, usando a sua sessão do
+Cada unfollow faz **2 pedidos** ao Instagram, usando a sua sessão do
 instagram.com: descobrir o número da conta pelo @ (o arquivo não traz) e
 deixar de seguir. Se a conta não existir mais, ou se você já não a seguir,
 ela sai da lista sem o segundo pedido.
+
+**Foto na fila:** na fila, o primeiro pedido é feito assim que o perfil
+aparece, e traz junto a foto dele; o clique faz só o segundo. Pular um perfil
+custa só esse primeiro pedido. As buscas têm intervalo mínimo de 10 s e teto de
+60 por dia. A lista continua só com as iniciais, sem nenhum pedido.
 
 ## Limites (aplicados no background)
 
