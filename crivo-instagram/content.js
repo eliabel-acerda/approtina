@@ -285,6 +285,13 @@
     if (err.startsWith("COOLDOWN_SYNC:")) return `A próxima sincronização fica liberada ${formatWhen(err.split(":")[1])}. A lista salva continua valendo e é atualizada a cada unfollow.`;
     if (err.startsWith("COOLDOWN_UNFOLLOW:")) return `Espere ${err.split(":")[1]}s antes do próximo unfollow.`;
     if (/extension context invalidated/i.test(err)) return "A extensão foi atualizada. Atualize esta página (F5) e tente de novo.";
+    const http = err.match(/^HTTP_(\d+)(?::([\s\S]*))?$/);
+    if (http) {
+      const detail = (http[2] || "").trim().replace(/[.!]+$/, "");
+      return detail
+        ? `O Instagram recusou o pedido (HTTP ${http[1]}): ${detail}. Tente de novo mais tarde.`
+        : `O Instagram recusou o pedido (HTTP ${http[1]}). Tente de novo mais tarde.`;
+    }
     return ERROR_MESSAGES[err] || `Erro: ${err}`;
   }
 

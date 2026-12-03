@@ -74,6 +74,18 @@ async function getCookie(name) {
 
 const pause = () => new Promise((r) => setTimeout(r, 2500 + Math.random() * 2000));
 
+// Texto de erro que o Instagram manda no corpo (JSON "message"), curto.
+function igErrorMessage(body) {
+  let message = "";
+  try {
+    const data = JSON.parse(body);
+    message = typeof data.message === "string" ? data.message : "";
+  } catch (_) {
+    // Corpo em HTML (página de erro) não tem mensagem útil.
+  }
+  return message.replace(/\s+/g, " ").trim().slice(0, 160);
+}
+
 async function igFetch(url, { headers = {}, ...options } = {}) {
   const res = await fetch(url, {
     credentials: "include",
@@ -87,12 +99,20 @@ async function igFetch(url, { headers = {}, ...options } = {}) {
   }
   if (!res.ok) {
     const body = await res.text().catch(() => "");
+    const message = igErrorMessage(body);
     if (/checkpoint_required|feedback_required|challenge_required/i.test(body)) {
       await patchSafetyState({ blockedUntil: Date.now() + ACCOUNT_LIMITED_COOLDOWN_MS, blockedReason: "limitação de ação na conta" });
       throw new Error("ACCOUNT_LIMITED");
     }
+    // O Instagram também avisa limite com 400 ("Please wait a few minutes
+    // before you try again."). Trata igual ao 429: pausa e não tenta de novo.
+    if (/please wait|try again later|few minutes|spam|rate.?limit/i.test(message)) {
+      await patchSafetyState({ blockedUntil: Date.now() + RATE_LIMIT_COOLDOWN_MS, blockedReason: "limite de pedidos do Instagram" });
+      throw new Error("RATE_LIMITED");
+    }
+    if (/"require_login"\s*:\s*true/.test(body)) throw new Error("NOT_LOGGED_IN");
     if (res.status === 404) throw new Error("NOT_FOUND");
-    throw new Error(`HTTP_${res.status}`);
+    throw new Error(message ? `HTTP_${res.status}:${message}` : `HTTP_${res.status}`);
   }
   try {
     return await res.json();
@@ -128,7 +148,19 @@ async function fetchEdgesResumable(kind, partial) {
   // kind: "followers" | "following"
   const part = partial[kind] || { done: false, maxId: "", list: [], byDate: kind === "following" };
   while (!part.done) {
-    let page = await fetchPage(kind, partial.userId, part.maxId, part.byDate);
+    let page;
+    try {
+      page = await fetchPage(kind, partial.userId, part.maxId, part.byDate);
+    } catch (err) {
+      // Se o Instagram recusar a ordem por data logo no primeiro pedido,
+      // tenta uma vez sem ela (a lista sai sem posição e o painel ordena por
+      // nome). Limite e outros erros sobem direto.
+      const firstPage = kind === "following" && part.byDate && !part.maxId && part.list.length === 0;
+      if (!firstPage || !String(err.message).startsWith("HTTP_400")) throw err;
+      part.byDate = false;
+      await pause();
+      page = await fetchPage(kind, partial.userId, "", false);
+    }
     let users = page.users || [];
     // "Seguindo" vazio logo na primeira página não é resultado real: tenta
     // uma vez sem a ordem; se continuar vazio, para com erro sem gravar nada.
